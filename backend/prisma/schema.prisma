@@ -1,0 +1,116 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum InvoiceStatus {
+  PENDING
+  DETECTED
+  CONFIRMED
+  EXPIRED
+  FAILED
+}
+
+enum Network {
+  TRC20
+  ERC20
+  POLYGON
+}
+
+enum LedgerType {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerAccount {
+  USER_FUNDS
+  TREASURY
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  customerId     String?
+  fiatAmountUsd  Decimal       @db.Decimal(18, 8)
+  usdtAmount     Decimal       @db.Decimal(18, 8)
+  network        Network
+  address        String        @unique
+  derivationPath String
+  rateLockedAt   DateTime
+  status         InvoiceStatus @default(PENDING)
+  expiresAt      DateTime
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  payments       Payment[]
+  ledgerEntries  LedgerEntry[]
+
+  @@index([status])
+  @@index([address])
+  @@index([expiresAt])
+  @@index([customerId])
+  @@map("invoices")
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  invoiceId     String
+  txHash        String   @unique
+  fromAddress   String
+  toAddress     String
+  amount        Decimal  @db.Decimal(18, 8)
+  confirmations Int      @default(0)
+  detectedAt    DateTime @default(now())
+  confirmedAt   DateTime?
+  rawTx         Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@index([txHash])
+  @@index([toAddress])
+  @@map("payments")
+}
+
+model LedgerEntry {
+  id          String        @id @default(uuid())
+  type        LedgerType
+  account     LedgerAccount
+  amount      Decimal       @db.Decimal(18, 8)
+  currency    String        @default("USDT")
+  referenceId String?       // invoice_id or payment_id
+  invoiceId   String?
+  createdAt   DateTime      @default(now())
+
+  invoice     Invoice?      @relation(fields: [invoiceId], references: [id])
+
+  @@index([account])
+  @@index([referenceId])
+  @@index([createdAt])
+  @@map("ledger_entries")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actor     String?  // user_id or system
+  action    String
+  entity    String   // Invoice, Payment, etc.
+  entityId String
+  before    Json?
+  after     Json?
+  timestamp DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([timestamp])
+  @@index([actor])
+  @@map("audit_logs")
+}
+
